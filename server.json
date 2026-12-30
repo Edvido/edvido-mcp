@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "version": "1.0.0",
+  "name": "io.github.Edvido/edvido",
+  "title": "Edvido",
+  "description": "Search and compare verified digital agencies on Edvido, look up award winners, prepare a quote.",
+  "websiteUrl": "https://www.edvido.com/mcp",
+  "repository": {
+    "url": "https://github.com/Edvido/edvido-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.edvido.com/mcp"
+    }
+  ]
+}
