@@ -1,6 +1,5 @@
-// edvido public Agency Search API istemcisi.
-// Backend: Edvido.API/Controllers/Public/PublicAgencyController.cs
-// Site ayrımı path'te: /public/v1/{site}/...
+// Client for the Edvido public agency search API.
+// The site is part of the path: /public/v1/{site}/...
 
 export const SITES = ["edvido-tr", "edvido-global", "edvido-ae", "dijitalajanslar"] as const;
 export type Site = (typeof SITES)[number];
@@ -51,12 +50,12 @@ async function request<T>(site: Site, path: string, params: Record<string, unkno
     try {
       body = JSON.parse(text);
     } catch {
-      // JSON değilse ham metni taşı — hata mesajında görünsün.
+      // Not JSON: keep the raw text so it shows up in the error message.
     }
 
     if (!response.ok) {
-      // 400/404 gövdeleri aksiyon alınabilir (availableCategories vb.);
-      // olduğu gibi yukarı taşıyoruz ki model kendini düzeltebilsin.
+      // 400/404 bodies are actionable (availableCategories etc.);
+      // they are passed up as they are so the model can correct itself.
       throw new ApiError(`edvido API ${response.status}`, response.status, body);
     }
 
@@ -83,10 +82,10 @@ export interface Agency {
   workMode?: string;
   verified?: boolean;
   listingOnly?: boolean;
-  /** Ajansın profiline girdiği ödüller (listede en yeni 5). */
+  /** Awards the agency entered on its own profile (newest 5 in lists). */
   awards?: Array<{ name: string; category?: string; year?: number | null; logo?: string; url?: string }>;
   awardCount?: number;
-  /** Ödül tablolarındaki kayıtlar. */
+  /** Records from the award tables. */
   awardRecords?: { count: number; latestYear: number; recent?: Array<Record<string, unknown>> } | null;
 }
 

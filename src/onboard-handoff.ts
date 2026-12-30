@@ -1,11 +1,11 @@
-// "AI ile hızlı kurulum" görev belgesi (Spacefast handoff benzeri). Panelden kopyalanan kısa prompt yalnız
-// "GET https://mcp.edvido.com/account/<edvmk_...> oku ve içindeki görevi yap" der; aynı adres MCP
-// istemcisine (POST) bağlayıcı, tarayıcı / web-fetch'e (GET) bu belgedir. Belge ajansın istemcisine göre
-// bağlanma yolunu anlatır: kod ajanları bağlayıcıyı kendisi ekler, sohbet uygulamalarında AI kullanıcıya
-// tek tıklık "Add to Claude" linkini gösterir.
+// Setup instructions for the "AI quick setup" flow. The short prompt copied from the panel only says
+// "read GET https://mcp.edvido.com/account/<key> and do the task in it"; for an MCP
+// client (POST) this address is the connector; for a browser or web fetch (GET) it is this document. The document explains
+// how to connect for the user's client: coding agents add the connector themselves, in chat apps the assistant shows
+// the user the one-click "Add to Claude" link.
 import type { OnboardSession } from "./onboard.js";
 
-/** Asistanda görünen bağlayıcı adı: DAX hesabında DAX. */
+/** Connector name shown in the assistant: DAX for a DAX account. */
 const connectorName = (project: string) => (project === "DijitalAjanslar" ? "DAX" : "Edvido");
 
 export function claudeAddUrl(mcpUrl: string, project: string) {
@@ -101,7 +101,7 @@ The key is invalid, expired or revoked. Ask the user to open their Edvido panel 
 connection, then use the new link. Do not retry this link.
 `;
 
-/** Marka anahtarı: kurulacak profil yok, yalnız bağlanma adımları. */
+/** Brand key: no profile to set up, only the connection steps. */
 export function buildClientHandoff(session: OnboardSession, mcpUrl: string): string {
   return `# Connect the user's ${siteName(session.project)} account
 

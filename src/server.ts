@@ -14,7 +14,7 @@ import { REGIONS, searchAwards, type AwardSearch } from "./awards.js";
 import { categoriesOf, locationSlug, matchCategory } from "./match.js";
 import { createSignupDraft, submitNews } from "./signup.js";
 
-/** Geçerli slug ya da serbest metin → kategori. Bulunamazsa modelin düzeltebilmesi için geçerli liste hata olarak döner. */
+/** Valid slug or free text → category. When nothing matches, the valid list is returned as an error so the model can correct itself. */
 async function resolveCategory(site: Site, input: string) {
   const categories = await categoriesOf(site);
   const found = matchCategory(input, categories);
@@ -40,13 +40,13 @@ const anySite = z
   );
 
 /**
- * Alan adına göre marka. mcp.dijitalajanslar.com yalnız DAX verisiyle, kendi adıyla çalışan ayrı bir sunucudur;
- * mcp.edvido.com bütün siteleri kapsar. Araçlar ortaktır.
+ * Brand by host name. mcp.dijitalajanslar.com is a separate server under its own name with DAX data only;
+ * mcp.edvido.com covers every site. The tools are shared.
  */
 export type Brand = "edvido" | "dijitalajanslar";
 export const brandOf = (host = ""): Brand => (/(^|\.)dijitalajanslar\.com$/i.test(host) ? "dijitalajanslar" : "edvido");
 
-/** Tool sonuçları JSON metin olarak dönüyor; MCP istemcileri bunu modele aynen veriyor. */
+/** Tool results are returned as JSON text; MCP clients pass it to the model unchanged. */
 function jsonResult(payload: unknown) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
@@ -54,8 +54,8 @@ function jsonResult(payload: unknown) {
 }
 
 /**
- * API hatalarını modelin okuyup düzeltebileceği biçimde döndürür.
- * isError: true → istemci bunu "tool failed" olarak gösterir, model tekrar dener.
+ * Returns API errors in a form the model can read and fix.
+ * isError: true → the client shows it as a failed tool and the model retries.
  */
 function errorResult(error: unknown) {
   if (error instanceof ApiError) {
@@ -77,7 +77,7 @@ function errorResult(error: unknown) {
   };
 }
 
-/** Sayfanın sonundaki ortak kullanım kuralları. */
+/** Shared usage rules at the end of the instructions. */
 const USAGE =
   "Always include each agency's 'url' in your answer so the user can open the full profile, " +
   "and show the 'cta' message at the end. 'category' accepts a slug or plain words such as 'seo' or 'sosyal medya'. " +
@@ -89,7 +89,7 @@ const USAGE =
   "prepare_project_request or prepare_agency_signup. These create no account: they return a private link where the user " +
   "checks everything and verifies their phone. Never ask for passwords or SMS codes in the chat.";
 
-/** Yalnız DAX sunucusunda: haber gönderimi (IT-1980). */
+/** DAX server only: news submission. */
 const NEWS_USAGE =
   " If the user wants to send news or a press release to DAX (haber gönder, basın bülteni), use submit_news_release: " +
   "agree on the final text with them, ask for their name and e-mail in the chat, get their clear OK, then call it once. " +
@@ -98,7 +98,7 @@ const NEWS_USAGE =
 
 export function createServer(clientIp = "unknown", brand: Brand = "edvido"): McpServer {
   const dax = brand === "dijitalajanslar";
-  // DAX sunucusunda site tek değerdir ve yazılmasa da olur.
+  // On the DAX server the site has a single value and can be omitted.
   const siteParam = (dax
     ? z.enum(["dijitalajanslar"]).default("dijitalajanslar").describe("Always dijitalajanslar.com; can be omitted.")
     : anySite) as unknown as typeof anySite;
@@ -368,7 +368,7 @@ export function createServer(clientIp = "unknown", brand: Brand = "edvido"): Mcp
       try {
         const site = a.site as Site;
         const match = await resolveCategory(site, a.category ?? a.need);
-        // Kayıt formu en az 30 karakter istiyor; kısa ihtiyaç yalnız kullanıcının verdiği bilgilerle tamamlanır.
+        // The signup form needs at least 30 characters; a short need is completed only with details the user gave.
         const detail = a.need.length >= 30 && !a.city ? a.need : [a.need, a.city, match.name].filter(Boolean).join(" | ");
         const [agencies, link] = await Promise.allSettled([
           searchAgencies(site, { category: match.slug, city: locationSlug(site, a.city), pageSize: 5 }),
@@ -399,8 +399,8 @@ export function createServer(clientIp = "unknown", brand: Brand = "edvido"): Mcp
     },
   );
 
-  // IT-1980: yalnız mcp.dijitalajanslar.com. Link / hesap / telefon doğrulaması yok (Yağızcan, 2026-12-29):
-  // asistan adı ve e-postayı sohbette sorar, haber editör taslağı olarak düşer; yayın kararı editörde.
+  // mcp.dijitalajanslar.com only. No link, account or phone verification:
+  // the assistant asks for name and e-mail in the chat, the news becomes an editor draft; editors decide on publication.
   if (dax) {
     server.registerTool(
       "submit_news_release",

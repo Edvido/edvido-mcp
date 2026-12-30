@@ -174,6 +174,7 @@ npm ci
 npm run build
 cp .env.example .env    # pass the values as environment variables
 npm start               # POST http://localhost:3000/mcp
+npm test                # unit tests for the free-text category and location matching
 ```
 
 | Variable | Default | Purpose |

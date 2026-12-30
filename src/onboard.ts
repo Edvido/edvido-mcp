@@ -1,41 +1,31 @@
-// "AI ile hızlı kurulum" — ajans kendi Claude/ChatGPT'sine panelden aldığı prompt'u yapıştırır;
-// bu MCP uç noktası (POST /onboard/<edvob_...>) profili ajans ADINA panel uçlarıyla doldurur.
+// "AI quick setup": the agency pastes the prompt from its panel into its own assistant;
+// this endpoint fills in the profile ON BEHALF of the agency through the panel API.
 //
-// Kimlik: kişisel kurulum anahtarı → POST {API}/OnboardAuth/exchange (X-Mcp-Server-Key) → 60 dk'lık
-// ajans JWT'si. API o JWT ile yalnız kurulum uçlarına izin verir (ProviderOnboardTokenHelper.IsAllowed);
-// ödeme/cüzdan/parola burada hiç yok. Backend: Edvido.API/Controllers/v1/OnboardTokenController.cs
+// Identity: personal key → POST {API}/OnboardAuth/exchange (X-Mcp-Server-Key) → a short-lived
+// agency token. With that token the API allows only the listed endpoints;
+// payments, wallet and password are not available here at all.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AGENCY_INSTRUCTIONS, CLIENT_INSTRUCTIONS, registerAgencyTools, registerClientTools } from "./account-tools.js";
+import { API_BASE, SERVER_KEY, readJson, type Envelope } from "./http.js";
 import { ONBOARD_INSTRUCTIONS, registerOnboardTools } from "./onboard-tools.js";
 
-const API_BASE = (process.env.EDVIDO_API_BASE ?? "https://api.edvido.com").replace(/\/$/, "");
-const SERVER_KEY = process.env.ONBOARD_SERVER_KEY ?? "";
 const TIMEOUT_MS = Number(process.env.EDVIDO_ONBOARD_TIMEOUT_MS ?? 30000);
-// AI profil önizlemesi siteyi tarar; API tarafında 160 sn sınırı var.
+// The AI profile preview crawls the website; the API limit is 160 seconds.
 const PREFILL_TIMEOUT_MS = 170000;
 
 export const ACCOUNT_TOKEN_RE = /^edvmk_[A-Za-z0-9_-]{20,}$/;
 export const ONBOARD_TOKEN_RE = /^edvob_[A-Za-z0-9_-]{20,}$/;
 
-type Envelope<T> = {
-  Data?: T;
-  StatusCode?: number;
-  Message?: string;
-  HasExceptionError?: boolean;
-  IsSuccessful?: boolean;
-  ValidationErrors?: string[];
-};
-
 export type OnboardSession = {
   jwt: string;
-  /** Gerçek kişi (workspace üyesiyse üyenin kendisi). */
+  /** The real person (the member, when the user is a workspace member). */
   userId: string;
-  /** Ajans hesabı (workspace sahibi); X-Edvido-Workspace-Id olarak gider, rol buna göre çözülür. */
+  /** Agency account (workspace owner); sent as X-Edvido-Workspace-Id, the role is resolved from it. */
   workspaceId: string;
   project: string;
   channel: string;
   companyName?: string;
-  /** Boş = kurulum anahtarı; "agency" | "client" = genel hesap anahtarı. */
+  /** Empty = setup key; "agency" | "client" = account key. */
   kind?: "agency" | "client";
   language: string;
   expiresAt: number;
@@ -67,15 +57,9 @@ export async function getOnboardSession(token: string): Promise<OnboardSession> 
     headers: { "Content-Type": "application/json", Accept: "application/json", "X-Mcp-Server-Key": SERVER_KEY },
     body: JSON.stringify({ Token: token }),
   });
-  const text = await res.text();
-  let env: Envelope<{
+  const { text, body: env } = await readJson<Envelope<{
     Token: string; UserId: string; WorkspaceId?: string; Project: string; Channel: string; CompanyName?: string; Kind?: "agency" | "client" | null; Language: string; ExpiresAt: string;
-  }> | undefined;
-  try {
-    env = text ? JSON.parse(text) : undefined;
-  } catch {
-    /* JSON değil */
-  }
+  }>>(res);
   if (!res.ok || !env?.Data?.Token) {
     sessions.delete(key);
     if (res.status === 401 || res.status === 403 || env?.StatusCode === 401) {
@@ -103,17 +87,17 @@ export async function getOnboardSession(token: string): Promise<OnboardSession> 
 }
 
 export type CallOptions = {
-  /** Liste uçları: { total, items } döner. */
+  /** List endpoints: returns { total, items }. */
   paged?: boolean;
   conflictIsData?: boolean;
   query?: Record<string, unknown>;
   body?: unknown;
   timeoutMs?: number;
-  /** Portal-Edit-Language: açıklama / site / banner / sunum hangi dil çevirisine yazılsın ("tr" | "en"). */
+  /** Portal-Edit-Language: which translation the description / website / banner / presentation is written to ("tr" | "en"). */
   editLanguage?: "tr" | "en";
 };
 
-/** Sitenin varsayılan düzenleme dili: Global İngilizce, TR ve DAX Türkçe. */
+/** Default edit language of the site: English for Global, Turkish for TR and DAX. */
 export const defaultEditLanguage = (s: OnboardSession): "tr" | "en" => (s.project === "EdvidoGlobal" ? "en" : "tr");
 
 function buildQuery(q?: Record<string, unknown>) {
@@ -128,7 +112,7 @@ function buildQuery(q?: Record<string, unknown>) {
   return s ? `?${s}` : "";
 }
 
-/** Ajans adına panel çağrısı. path: "v1/Provider/description". Dönüş: Data (Message varsa {result, message}). */
+/** Panel call on behalf of the agency. path: "v1/Provider/description". Returns Data ({result, message} when there is a Message). */
 export async function agencyCall<T = unknown>(s: OnboardSession, method: string, path: string, opts: CallOptions = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? TIMEOUT_MS);
@@ -150,16 +134,10 @@ export async function agencyCall<T = unknown>(s: OnboardSession, method: string,
       body: opts.body === undefined || method === "GET" ? undefined : JSON.stringify(opts.body),
       signal: controller.signal,
     });
-    const text = await res.text();
-    let env: Envelope<T> | undefined;
-    try {
-      env = text ? JSON.parse(text) : undefined;
-    } catch {
-      /* JSON değil */
-    }
+    const { text, body: env } = await readJson<Envelope<T>>(res);
     const status = env?.StatusCode && env.StatusCode >= 400 ? env.StatusCode : res.status;
     if (status === 401) throw new OnboardAuthError("Session expired or the setup key was revoked. Create a new key in the panel.");
-    // POST v1/Message: konuşma zaten varsa API 409 + mevcut konuşmanın id'sini döner; hata değildir.
+    // POST v1/Message: when the conversation already exists the API answers 409 with its id; that is not an error.
     if (status === 409 && opts.conflictIsData && env?.Data) return env.Data as T;
     if (status === 403) {
       throw new OnboardApiError(
@@ -188,7 +166,7 @@ export function explainOnboardError(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Genel hesap MCP'si: ajansta kurulum araçları + iş araçları, markada proje araçları. */
+/** Account server: setup and work tools for an agency, project tools for a brand. */
 export function createAccountServer(session: OnboardSession): McpServer {
   const call = <T = unknown>(method: string, path: string, opts?: CallOptions) => agencyCall<T>(session, method, path, opts);
   const isAgency = session.kind === "agency";

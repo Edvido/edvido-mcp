@@ -1,8 +1,8 @@
-// edvido-onboard araçları: kurulum + panel "Ayarlar"ın tüm sekmeleri, ajans ADINA.
-// Hakkında · Hesap (ad + telefon) · Adres · Ödüller · Fatura bilgisi · Bildirimler · Fırsat tercihleri ·
-// Portfolyo · Yorumlar · Hizmetler · Ekip · Workspace · Global listeleme.
-// KAPALI (API de reddeder): parola, hesap silme, e-posta değişikliği, ödeme/kart/abonelik/cüzdan.
-// Uçlar ve gövdeler app-edvido-fe/components/settings/** ile birebir (2026-11-26 haritası).
+// Agency setup tools: profile setup and every tab of the panel settings, on behalf of the agency.
+// About · Account (name + phone) · Address · Awards · Billing details · Notifications · Opportunity preferences ·
+// Portfolio · Reviews · Services · Team · Workspace · Global listing.
+// CLOSED (the API rejects them too): password, account deletion, e-mail change, payments, cards, subscriptions, wallet.
+// Endpoints and bodies are the same ones the panel settings screens use.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CallOptions, OnboardSession } from "./onboard.js";
@@ -36,7 +36,7 @@ const outbound = { readOnlyHint: false, destructiveHint: false, openWorldHint: t
 const langArg = z.enum(["tr", "en"]).optional().describe("Which language version to write (default: site language)");
 const enc = encodeURIComponent;
 
-/** Liste yanıtını kısa tutar. */
+/** Keeps list responses short. */
 const items = (d: unknown): Json[] => (Array.isArray(d) ? d : Array.isArray((d as Json)?.Items) ? (d as Json).Items : []);
 
 export function registerOnboardTools(server: McpServer, session: OnboardSession, call: Call) {
@@ -62,11 +62,11 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     );
   };
 
-  /** Herkese açık URL → bizim bucket'ımızda slug (logo, banner, ekip fotoğrafı, portfolyo, sunum). */
+  /** Public URL → a slug in our own storage (logo, banner, team photo, portfolio, presentation). */
   const importFromUrl = (url: string, kind: "image" | "file" = "image") =>
     call<string>("POST", "v1/OnboardToken/image-from-url", { body: { Url: url, Kind: kind } });
 
-  // ================================================================ genel / kurulum
+  // ================================================================ general / setup
 
   reg("get_setup_checklist", {
     title: "Setup checklist",
@@ -108,7 +108,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     annotations: destructive,
   }, ({ method, path, body, edit_language }) => call(method, path, { body, editLanguage: edit_language }));
 
-  // ================================================================ Hakkında
+  // ================================================================ About
 
   reg("update_basic_info", {
     title: "Name / website / founded year",
@@ -202,7 +202,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     description: "Whether the clickable website link add-on is active, its price and expiry. Buying happens ONLY in the panel (Settings → About → Profile link).",
   }, async () => ({ ...(await call<Json>("GET", "v1/ProfileLink/status")), howToBuy: `${portalBase}/provider/settings/about#profile-link` }));
 
-  // ================================================================ Hesap (ad + telefon)
+  // ================================================================ Account (name + phone)
 
   reg("update_account_info", {
     title: "Contact name / public e-mail / public phone",
@@ -221,9 +221,9 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     });
   });
 
-  // Giriş telefonu değişikliği MCP'de KAPALI (sızan anahtarla SMS girişi ele geçirme riski) → panelden.
+  // Changing the login phone is CLOSED here (a leaked key could take over SMS login) → done in the panel.
 
-  // ================================================================ Adres
+  // ================================================================ Address
 
   reg("list_countries", { title: "Countries", description: "Country ids (for cities, address, billing)." }, async () =>
     items(await call("GET", "v1/Country", { query: { PageSize: 1000 } })).map((c) => ({ id: c.Id, name: c.Name, iso2: c.Iso2 })));
@@ -282,7 +282,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
   reg("delete_additional_address", { title: "Delete office", description: "Deletes an additional office.", input: { id: z.string() }, annotations: destructive },
     ({ id }) => call("DELETE", `v1/ProviderAddress/additional/${enc(id)}`));
 
-  // ================================================================ Ödüller
+  // ================================================================ Awards
 
   reg("list_awards", { title: "Awards", description: "Awards on the profile." }, () =>
     call("GET", "v1/Award", { query: { PageSize: 100, PageIndex: 0 } }));
@@ -298,7 +298,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
   reg("delete_award", { title: "Delete award", description: "Deletes an award.", input: { id: z.string() }, annotations: destructive },
     ({ id }) => call("DELETE", `v1/Award/${enc(id)}`));
 
-  // ================================================================ Fatura bilgisi
+  // ================================================================ Billing details
 
   reg("get_billing_info", { title: "Billing details", description: "Invoice details (legal name, tax number/office, address). Not payments." }, () =>
     call("GET", "v1/Invoice/info"));
@@ -326,7 +326,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     });
   });
 
-  // ================================================================ Bildirimler
+  // ================================================================ Notifications
 
   reg("get_communication_preferences", { title: "Notification preferences", description: "Which channels get business opportunities and marketing messages." }, () =>
     call("GET", "v1/CommunicationPreference/me"));
@@ -371,9 +371,9 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
   }, (a) => call("PUT", "v1/Notify", { body: { Data: { Id: a.id, Nickname: a.nickname, Platform: a.platform, WebhookUrl: a.webhook_url, ChatId: a.chat_id ?? "" } } }));
   reg("delete_webhook", { title: "Delete lead webhook", description: "Deletes a webhook.", input: { id: z.string() }, annotations: destructive },
     ({ id }) => call("DELETE", `v1/Notify/${enc(id)}`));
-  // Webhook testi panelden (API, sunucudan rastgele URL'ye POST ettiği için kurulum anahtarına kapalı).
+  // The webhook test stays in the panel (the API posts to an arbitrary URL from the server, so it is closed to the key).
 
-  // ================================================================ Fırsat tercihleri
+  // ================================================================ Opportunity preferences
 
   reg("get_opportunity_preferences", {
     title: "Opportunity preferences",
@@ -405,7 +405,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
   reg("set_best_sectors", { title: "Strongest sectors", description: "Replaces the 'best at' industries.", input: { sector_ids: z.array(z.string()).min(1) }, annotations: write },
     ({ sector_ids }) => call("POST", "v1/ProviderBestSector", { body: { Sectors: sector_ids } }));
 
-  // ================================================================ Hizmetler
+  // ================================================================ Services
 
   reg("list_categories", { title: "Service categories", description: "Categories the agency can add as services." }, async () =>
     items(await call("GET", "v1/Category/service-list", { query: { PageSize: 1000 } }))
@@ -439,7 +439,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
   reg("delete_service", { title: "Delete service", description: "Removes a service.", input: { id: z.string() }, annotations: destructive },
     ({ id }) => call("DELETE", `v1/UserService/${enc(id)}`));
 
-  // ================================================================ Portfolyo
+  // ================================================================ Portfolio
 
   reg("list_portfolio", { title: "Portfolio", description: "Case studies on the profile." }, () => call("GET", "v1/Portfolio"));
   reg("get_portfolio_item", { title: "Portfolio item", description: "One case study in full.", input: { id: z.string() } }, ({ id }) =>
@@ -513,7 +513,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     annotations: write,
   }, ({ ids_in_order }) => call("PUT", "v1/Portfolio/priority", { body: { Items: ids_in_order.map((Id, i) => ({ Id, Priority: i + 1 })) } }));
 
-  // ================================================================ Yorumlar
+  // ================================================================ Reviews
 
   reg("list_reviews", { title: "Reviews", description: "Client reviews on the profile (with approval status)." }, () =>
     call("GET", "v1/Comment", { query: { PageSize: 1000 } }));
@@ -552,7 +552,7 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
     },
   }));
 
-  // ================================================================ Ekip
+  // ================================================================ Team
 
   reg("update_employee_count", { title: "Team size", description: "Number of employees.", input: { employee_count: z.number().int().min(1).max(100000) }, annotations: write },
     ({ employee_count }) => call("PUT", "v1/Provider/employee-count", { body: { EmployeeCount: employee_count } }));
@@ -572,9 +572,9 @@ export function registerOnboardTools(server: McpServer, session: OnboardSession,
   reg("delete_team_member", { title: "Delete team member", description: "Removes a person.", input: { id: z.string() }, annotations: destructive },
     ({ id }) => call("DELETE", `v1/TeamMember/${enc(id)}`));
 
-  // Workspace davet / rol / çıkarma MCP'de KAPALI (sızan anahtarla kalıcı Admin üye açılabilir) → panelden.
+  // Workspace invites, roles and removal are CLOSED here (a leaked key could add a permanent admin) → done in the panel.
 
-  // ================================================================ Global listeleme
+  // ================================================================ Global listing
 
   if (isGlobal) {
     reg("get_listing_options", {

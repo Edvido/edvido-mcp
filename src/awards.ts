@@ -1,9 +1,8 @@
-// Ödül tabloları (IT-1979). Kaynak: edvido.api v1/DaAward/list — sitelerdeki ödül sayfalarıyla aynı veri.
-// Türkiye tablosu dijitalajanslar.com'da, diğerleri edvido.com'da.
+// Award tables. Source: v1/DaAward/list, the same data as the award pages on the sites.
+// The Turkey table is on dijitalajanslar.com, the others on edvido.com.
 import { getAgency, type Site } from "./api.js";
+import { API_BASE, USER_AGENT, readJson, type Envelope } from "./http.js";
 import { slugify } from "./match.js";
-
-const API_BASE = (process.env.EDVIDO_API_BASE ?? "https://api.edvido.com").replace(/\/$/, "");
 
 export const REGIONS = ["turkey", "us", "europe", "france", "uae"] as const;
 export type Region = (typeof REGIONS)[number];
@@ -39,14 +38,14 @@ async function list(region: Region, params: Record<string, unknown>): Promise<Li
   const res = await fetch(url, {
     headers: {
       Accept: "application/json",
-      "User-Agent": "edvido-mcp/1.0",
+      "User-Agent": USER_AGENT,
       Channel: key ? "EDV.GlobalWeb" : "EDV.DA",
       Application: key ? "Edvido" : "DijitalAjanslar",
       "Accept-Language": key ? "en-US" : "tr-TR",
     },
     signal: AbortSignal.timeout(15000),
   });
-  const body: any = await res.json().catch(() => undefined);
+  const { body } = await readJson<Envelope<ListData>>(res);
   if (!res.ok || !body?.Data) throw new Error(body?.Message ?? `awards API ${res.status}`);
   return body.Data;
 }
@@ -72,7 +71,7 @@ const COUNTRIES: Record<string, string> = {
 };
 const SHORTLIST = ["kisa-liste", "shortlist"];
 
-// Profil eşleşmesi: tabloda bağlı profil varsa o; yoksa yalnız slug VE ad birebir aynıysa. Benzer ada link verilmez.
+// Profile match: the linked profile if the table has one; otherwise only when slug AND name are identical. Similar names get no link.
 const profiles = new Map<string, { at: number; value: Promise<string | undefined> }>();
 function profileUrl(region: Region, slug: string, name: string, path?: string): Promise<string | undefined> {
   const { site } = TABLES[region];
@@ -105,7 +104,7 @@ export async function searchAwards(a: AwardSearch) {
     const near = m.Programs.filter((p) => s.split("-").every((w) => p.Value.includes(w)));
     if (exact) params.Program = exact.Value;
     else if (near.length === 1) params.Program = near[0].Value;
-    else if (near.length > 1) words.push(a.award); // "effie" birden çok programı kapsıyor
+    else if (near.length > 1) words.push(a.award); // "effie" covers several programmes
     else return {
       total: 0, awards: [], region: a.region,
       note: `'${a.award}' is not in the ${a.region} table. Try another region or one of availableAwards.`,
@@ -124,7 +123,7 @@ export async function searchAwards(a: AwardSearch) {
     if (country) params.Country = country.Value;
     else if (m.Countries?.length) return { total: 0, awards: [], region: a.region, note: `No records for country '${a.country}' in this table.`, availableCountries: m.Countries.map((c) => c.Label) };
   }
-  // Ajans adı farklı yazımlarla kayıtlı olabilir ("TBWA\\Istanbul", "TBWA Istanbul"); tam eşleşme yerine kelime araması.
+  // Agency names are recorded with different spellings ("TBWA\\Istanbul", "TBWA Istanbul"); search by words instead of exact match.
   if (a.agency) words.push(a.agency);
   if (a.brand) words.push(a.brand);
   if (words.length) params.Search = words.join(" ");
@@ -132,7 +131,7 @@ export async function searchAwards(a: AwardSearch) {
   const page = a.page ?? 1;
   const pageSize = a.pageSize ?? 10;
   const shortGrade = m.Grades.find((g) => SHORTLIST.includes(g.Value))?.Value;
-  // API'de "kısa liste hariç" yok. Kazananlar istenirken kısa liste kaydı sayılmasın diye ayrıca çekilir ve düşülür.
+  // The API has no "exclude shortlist". When winners are asked for, shortlist records are fetched separately and subtracted.
   const dropShort = !!shortGrade && !params.Grade && !a.include_shortlist;
   const [data, shorts] = await Promise.all([
     list(a.region, { ...params, PageIndex: dropShort ? 0 : page - 1, PageSize: dropShort ? 200 : pageSize, IncludeFacets: true }),

@@ -1,6 +1,6 @@
-// Genel MCP (POST /account/<edvmk_...>, IT-1912): ajans ya da marka kendi hesabını asistanından yönetir.
-// İzin listesi API'de (ProviderOnboardTokenHelper). Cüzdandan ödeme ve teklif kabul/ret anahtara KAPALI:
-// araçlar panel linki verir, kişi giriş yapıp tutarı görerek orada basar.
+// Account connection (POST /account/<key>): an agency or a brand manages its own account from an assistant.
+// The API holds the allow list. Wallet payments and accepting or rejecting a proposal are closed to the key:
+// the tools return a panel link, the user signs in, sees the amount and confirms there.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CallOptions, OnboardSession } from "./onboard.js";
@@ -41,7 +41,7 @@ const paging = {
   page: z.number().int().min(1).default(1),
   page_size: z.number().int().min(1).max(50).default(20),
 };
-// API sayfaları 0'dan başlar.
+// API pages start at 0.
 const pageQuery = (a: { page: number; page_size: number }) => ({ PageIndex: a.page - 1, PageSize: a.page_size });
 
 type Reg = <S extends z.ZodRawShape>(
@@ -79,7 +79,7 @@ function registerMessages(reg: Reg, call: Call) {
     description: "Messages in one conversation. Page 1 holds the newest messages, higher pages are older; inside a page the order is oldest to newest.",
     input: { conversation_id: z.string(), ...paging },
   }, async (a) => {
-    // API eskiden yeniye sıralar; asistana önce son sayfa gerekir.
+    // The API sorts oldest first; the assistant needs the last page first.
     const path = `v1/MessageDetail/${enc(a.conversation_id)}`;
     type Page = { total: number; items: unknown[] };
     const first = await call<Page>("GET", path, { paged: true, query: { PageIndex: 0, PageSize: a.page_size } });
@@ -199,7 +199,7 @@ export function registerAgencyTools(server: McpServer, s: OnboardSession, call: 
     },
     annotations: write,
   }, async (a) => {
-    // API kaydı TAM DEĞİŞİM: gönderilmeyen alan silinir. Güncellemede mevcut taslak taban alınır.
+    // The API save is a FULL REPLACE: a field that is not sent is deleted. Updates start from the current draft.
     const old: Json = a.proposal_id ? await call<Json>("GET", `v1/Proposal/${enc(a.proposal_id)}`) : {};
     if (!a.proposal_id && (!a.title || !a.currency || !a.items)) throw new Error("A new draft needs title, currency and items.");
     return call("POST", "v1/Proposal", {
@@ -261,7 +261,7 @@ export function registerClientTools(server: McpServer, s: OnboardSession, call: 
   const portal = portalBase(s.project);
 
   reg("list_service_categories", { title: "Service categories", description: "Categories with their ids, needed for create_project." }, async () =>
-    // Adı bu dilde olmayan kategoriyle proje açılamaz.
+    // A project cannot be created with a category that has no name in this language.
     (await call<Json[]>("GET", "v1/Category/with-translation-anonymous", { query: { PageSize: 1000, IsPurchasable: true } }))
       .filter((c) => c.CategoryTranslation?.Name)
       .map((c) => ({ id: c.Id, name: c.CategoryTranslation.Name })));
