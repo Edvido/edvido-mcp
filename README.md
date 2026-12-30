@@ -10,7 +10,7 @@ Remote [Model Context Protocol](https://modelcontextprotocol.io) server for [Edv
 | Price | Free |
 | Guide | https://www.edvido.com/mcp |
 
-The server is hosted by Edvido. There is nothing to install or run locally: add the endpoint to your MCP client. This repository holds the public documentation of the server; it contains no source code.
+The server is hosted by Edvido. There is nothing to install or run locally: add the endpoint to your MCP client. This repository contains the source code of the server (TypeScript, Node.js) and its documentation. The same code also serves [mcp.dijitalajanslar.com](https://github.com/Edvido/dijitalajanslar-mcp), where it answers with the Turkish directory's data only.
 
 ## Connect
 
@@ -139,9 +139,57 @@ curl -s -X POST https://mcp.edvido.com/mcp \
 - `get_agency_quotes`, `prepare_project_request` and `prepare_agency_signup` create no account and send nothing to any agency. They save a draft and return a private link that is valid for 7 days. The user opens the link, checks the details and verifies their phone number; only then is the request submitted.
 - The assistant never needs a password or an SMS code. Do not type them into a chat.
 
+## Account connection
+
+Agencies and brands that have an Edvido account can connect it to their assistant. They create a connection key in their panel and add `https://mcp.edvido.com/account/<key>` as the server address. The key is valid for 90 days, works only for that account and can be revoked in the panel. Treat the address like a password.
+
+- Agencies: profile setup (description, services, portfolio, team, addresses), matched projects and the project pool, messages, proposal drafts and sending.
+- Brands: create, pause and resume projects, see matched agencies, messages and received proposals.
+- Closed to this connection: wallet payments, accepting or rejecting a proposal, password and login changes, account deletion. The tools return a panel link instead and the user confirms there. The API enforces this list for every request.
+
+## How it works
+
+```
+MCP client  ──Streamable HTTP──▶  this server  ──HTTPS──▶  Edvido API
+```
+
+- Stateless: every `POST` creates a new server and transport, so no session is kept and several replicas can run behind a load balancer.
+- The brand (Edvido or DAX) is chosen by the host name of the request.
+- Error bodies of the API are passed to the model as tool errors, so it can correct a wrong category slug and retry.
+- Signup and project request tools create a draft through the API and return a single-use link; nothing is submitted by the server itself.
+
+| Path | Purpose |
+|---|---|
+| `POST /mcp` | Public tools, no authentication |
+| `POST /account/<key>` or `POST /account` with `Authorization: Bearer <key>` | Account tools |
+| `GET /account/<key>` | Setup instructions for an assistant that reads the link (Markdown, not indexed) |
+| `GET /health` | Health check |
+
+## Development
+
+Requires Node.js 20 or newer.
+
+```bash
+npm ci
+npm run build
+cp .env.example .env    # pass the values as environment variables
+npm start               # POST http://localhost:3000/mcp
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | HTTP port |
+| `EDVIDO_API_ROOT` | `https://api.edvido.com/public/v1` | Public search API root |
+| `EDVIDO_API_BASE` | `https://api.edvido.com` | API root for drafts and account tools |
+| `ONBOARD_SERVER_KEY` | empty | Shared secret with the API. Without it only the search tools work. |
+| `MCP_PUBLIC_BASE` | `https://mcp.edvido.com` | Base URL used in returned links |
+| `EDVIDO_API_TIMEOUT_MS` | `15000` | Upstream timeout |
+
+A `Dockerfile` is included (`docker build -t edvido-mcp . && docker run -p 3000:3000 edvido-mcp`).
+
 ## Related
 
-- [Dijital Ajanslar (DAX) MCP Server](https://github.com/Edvido/dijitalajanslar-mcp): the same tools, fixed to the Turkish directory dijitalajanslar.com.
+- [Dijital Ajanslar (DAX) MCP Server](https://github.com/Edvido/dijitalajanslar-mcp): the same tools, fixed to the Turkish directory dijitalajanslar.com, plus `submit_news_release` for sending a news item to the DAX editorial desk.
 
 ## Contact
 
