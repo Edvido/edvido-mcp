@@ -1,0 +1,8 @@
+{
+  "name": "edvido-mcp",
+  "version": "1.0.0",
+  "description": "Search and compare verified digital agencies on Edvido, look up award winners and prepare a quote request.",
+  "mcpServers": {
+    "edvido": { "httpUrl": "https://mcp.edvido.com/mcp" }
+  }
+}
